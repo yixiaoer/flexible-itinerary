@@ -115,8 +115,13 @@ export function BlockCard({ dayId, block, selected, onSelect, onEdit, dragging =
       {...(!block.locked ? attributes : {})}
       {...(!block.locked ? listeners : {})}
     >
-      {/* Top row: time on left -------------------------------------------- */}
-      <div className="mb-2 flex items-center justify-between gap-2 text-xs text-ink-500">
+      {/* Top row: time on left. The top-right is reserved for the absolute
+          action buttons (lock / edit / delete) below, so we deliberately do
+          NOT render any in-flow indicators here — that used to cause the
+          amber lock icon to sit underneath the delete "×" button. Weather
+          risk still shows as a chip in the chip row; lock reason is exposed
+          via the unlock button's tooltip. */}
+      <div className="mb-2 flex items-center text-xs text-ink-500">
         {!block.locked && isFlexible ? (
           <button
             type="button"
@@ -145,18 +150,6 @@ export function BlockCard({ dayId, block, selected, onSelect, onEdit, dragging =
             {topTime}
           </span>
         )}
-        <div className="flex items-center gap-1">
-          {weatherRisk && (
-            <span className="text-amber-600" title={t(locale, 'riskWeather')}>
-              <WarnGlyph />
-            </span>
-          )}
-          {block.locked && (
-            <span className="text-amber-600" title={block.lockReason || t(locale, 'lockedTip')}>
-              <LockGlyph />
-            </span>
-          )}
-        </div>
       </div>
 
       {/* Title row -------------------------------------------------------- */}
@@ -209,13 +202,19 @@ export function BlockCard({ dayId, block, selected, onSelect, onEdit, dragging =
       {/* Actions stay visible on touch-sized viewports. */}
       <div className="absolute right-1.5 top-1.5 flex items-center gap-0.5 opacity-100 transition md:opacity-0 md:group-hover:opacity-100">
         <button
-          className="icon-btn"
+          className={`icon-btn${block.locked ? ' text-amber-600' : ''}`}
           onPointerDown={(e) => e.stopPropagation()}
           onClick={(e) => {
             e.stopPropagation()
             toggleLock(dayId, block.id)
           }}
-          title={block.locked ? t(locale, 'unlock') : t(locale, 'lock')}
+          title={
+            block.locked
+              ? block.lockReason
+                ? `${t(locale, 'unlock')} · ${block.lockReason}`
+                : t(locale, 'unlock')
+              : t(locale, 'lock')
+          }
           aria-label={block.locked ? t(locale, 'unlock') : t(locale, 'lock')}
         >
           {block.locked ? <UnlockGlyph /> : <LockGlyph />}
@@ -298,14 +297,6 @@ function CloseGlyph() {
   return (
     <svg className="h-3.5 w-3.5" {...svgProps()}>
       <path d="M18 6 6 18M6 6l12 12" />
-    </svg>
-  )
-}
-function WarnGlyph() {
-  return (
-    <svg className="h-3.5 w-3.5" {...svgProps()}>
-      <path d="M12 2 1 21h22L12 2z" />
-      <path d="M12 9v5M12 17h.01" />
     </svg>
   )
 }

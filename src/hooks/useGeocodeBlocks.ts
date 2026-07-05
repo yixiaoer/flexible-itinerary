@@ -1,6 +1,3 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { useTripStore } from '../store/trip'
-import { geocode } from '../lib/weather'
 import type { Block } from '../types'
 
 export interface GeocodeTarget {
@@ -8,77 +5,24 @@ export interface GeocodeTarget {
   block: Block
 }
 
-function geocodeQueryFor(block: Block): string {
-  // Prefer the structured place name; fall back to the user-visible title so
-  // manually-added candidates (which start with an empty place.name) still
-  // get geocoded automatically.
-  const primary = block.place?.name?.trim() || block.title?.trim() || ''
-  if (!primary) return ''
-  const address = block.place?.address?.trim()
-  return address ? `${primary}, ${address}` : primary
-}
-
-export function useGeocodeBlocks(targets: GeocodeTarget[]) {
-  const patchBlock = useTripStore((s) => s.patchBlock)
-  const [geocoding, setGeocoding] = useState(false)
-  const latestTargets = useRef(targets)
-  latestTargets.current = targets
-  const targetKey = useMemo(
-    () =>
-      targets
-        .map(
-          ({ containerId, block }) =>
-            `${containerId}:${block.id}:${block.title}:${block.place?.name ?? ''}:${block.place?.address ?? ''}:${block.place?.lat ?? ''}:${block.place?.lng ?? ''}`,
-        )
-        .join('|'),
-    [targets],
-  )
-
-  useEffect(() => {
-    let cancelled = false
-    const todo = latestTargets.current.filter(
-      ({ block }) =>
-        geocodeQueryFor(block) &&
-        (block.place?.lat === undefined || block.place?.lng === undefined),
-    )
-    if (todo.length === 0) {
-      setGeocoding(false)
-      return
-    }
-
-    setGeocoding(true)
-    ;(async () => {
-      for (const { containerId, block } of todo) {
-        if (cancelled) return
-        const q = geocodeQueryFor(block)
-        try {
-          const hit = await geocode(q)
-          if (cancelled) return
-          if (hit) {
-            patchBlock(containerId, block.id, {
-              place: {
-                ...block.place,
-                // Keep whatever the user already wrote into the structured
-                // place name; do NOT overwrite with the geocoder's preferred
-                // label, since they may have intentionally translated it.
-                name: block.place?.name ?? '',
-                lat: hit.lat,
-                lng: hit.lng,
-              },
-            })
-          }
-        } catch {
-          // Best-effort geocoding should not block the planning UI.
-        }
-        await new Promise((r) => setTimeout(r, 250))
-      }
-      if (!cancelled) setGeocoding(false)
-    })()
-
-    return () => {
-      cancelled = true
-    }
-  }, [patchBlock, targetKey])
-
-  return geocoding
+/**
+ * Batch auto-geocoding is intentionally disabled.
+ *
+ * Every block's `place.lat/lng` is now set only via explicit user action:
+ * - "使用此定位" in the sidebar for a resolved must-visit entry
+ * - "在地图上查找" inside the block editor
+ * - Adding a place from the Map tab's search
+ *
+ * The previous background behaviour (auto-geocode by `place.name` — and, for
+ * a while, even by `title`) meant that typing a non-place like "机票" as a
+ * candidate ended up pinning it to a random village. Users had no simple way
+ * to see that this happened or to undo it. Making all coordinate writes
+ * explicit is a small workflow cost (one click per confirmed place) and buys
+ * us confidence that the map only shows things the user actually wanted.
+ *
+ * The hook itself is preserved so its call sites don't have to change;
+ * it always reports "not geocoding" and never mutates a block.
+ */
+export function useGeocodeBlocks(_targets: GeocodeTarget[]): boolean {
+  return false
 }

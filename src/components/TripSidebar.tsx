@@ -6,6 +6,7 @@ import { t, VIBE_PRESET_KEYS } from '../i18n/messages'
 import { addDaysISO } from '../lib/time'
 import { geocodeOptions, type GeocodeHit } from '../lib/weather'
 import type { Block, Trip, TripMeta } from '../types'
+import { UNSCHEDULED_ID } from '../types'
 import { ChipList } from './ChipList'
 import { TripMiniMap } from './TripMiniMap'
 import { BrandMark, Button, ErrorState, FormSection, LoadingState, NumberStepper } from './ui'
@@ -104,45 +105,21 @@ function sameResolutionMap(a: Record<string, PlaceResolution>, b: Record<string,
   return aKeys.length === bKeys.length && aKeys.every((key) => a[key] === b[key])
 }
 
-function blockFromPlace(name: string, resolution?: PlaceResolution): Block {
-  const hit = resolution?.hit
+/**
+ * Build a fresh candidate block from a must-visit entry.
+ *
+ * Coordinates and address are intentionally left blank: the geocoded hit is
+ * shown as a suggestion in the sidebar per-place widget and the user has to
+ * click "使用此定位" to attach it. That way typing a non-place like "机票"
+ * never accidentally pins the block to a random spot.
+ */
+function blockFromPlace(name: string): Block {
   return {
     ...makeEmptyBlock(),
     title: name,
     sourcePlaceKey: normalizePlace(name),
     place: {
-      name: hit?.name ?? name,
-      address: hit ? geocodeLabel(hit) : undefined,
-      lat: hit?.lat,
-      lng: hit?.lng,
-    },
-  }
-}
-
-function applyPlaceResolution(block: Block, resolution?: PlaceResolution): Block {
-  const hit = resolution?.hit
-  if (!hit) return block
-  // Only auto-fill lat/lng/address when not already set. We never overwrite
-  // an existing place.name — the user may have intentionally renamed it
-  // (e.g. added a Chinese translation).
-  const nextAddress = block.place?.address || geocodeLabel(hit)
-  const nextLat = block.place?.lat ?? hit.lat
-  const nextLng = block.place?.lng ?? hit.lng
-  if (
-    block.place?.lat === nextLat &&
-    block.place?.lng === nextLng &&
-    block.place?.address === nextAddress
-  ) {
-    return block
-  }
-  return {
-    ...block,
-    place: {
-      ...block.place,
-      name: block.place?.name || hit.name,
-      address: nextAddress,
-      lat: nextLat,
-      lng: nextLng,
+      name,
     },
   }
 }
@@ -207,6 +184,7 @@ export function TripSidebar({ onGenerated }: Props) {
   const llm = useSettings((s) => s.llm)
   const trip = useTripStore((s) => s.trip)
   const setTrip = useTripStore((s) => s.setTrip)
+  const patchBlock = useTripStore((s) => s.patchBlock)
   const [placeResolutions, setPlaceResolutions] = useState<Record<string, PlaceResolution>>({})
 
   const [meta, setMeta] = useState<TripMeta>(
@@ -392,9 +370,6 @@ export function TripSidebar({ onGenerated }: Props) {
     // field but its current title or place.name still matches a known
     // mustVisit entry, we promote it now so future title edits are safe.
     const currentMustVisitKeys = new Set(mustVisit.map(normalizePlace))
-    const resolutionKeys = new Set(
-      Object.keys(placeResolutions).map(normalizePlace),
-    )
 
     // Track which sourcePlaceKeys are already claimed by some block, so the
     // backfill pass below doesn't assign the same key to two blocks (which
@@ -449,21 +424,9 @@ export function TripSidebar({ onGenerated }: Props) {
           blockChanged = true
         }
       }
-      // Look up resolution by sourcePlaceKey (or title for blocks that
-      // legitimately have neither, e.g. brand-new manual ones).
-      const lookupKey = next.sourcePlaceKey ?? normalizePlace(next.title)
-      const resolution = resolutionKeys.has(lookupKey)
-        ? placeResolutions[
-            Object.keys(placeResolutions).find(
-              (name) => normalizePlace(name) === lookupKey,
-            )!
-          ]
-        : undefined
-      const resolved = applyPlaceResolution(next, resolution)
-      if (resolved !== next) {
-        next = resolved
-        blockChanged = true
-      }
+      // Coordinates are no longer auto-applied here. The sidebar per-place
+      // widget shows the resolved hit and requires an explicit
+      // "使用此定位" click before we touch the block's lat/lng.
       return { block: next, changed: blockChanged, remove: false }
     }
 
@@ -521,7 +484,7 @@ export function TripSidebar({ onGenerated }: Props) {
         knownKeys.add(key)
         continue
       }
-      nextUnscheduled = [...nextUnscheduled, blockFromPlace(place, placeResolutions[place])]
+      nextUnscheduled = [...nextUnscheduled, blockFromPlace(place)]
       knownKeys.add(key)
       changed = true
     }
@@ -628,6 +591,68 @@ export function TripSidebar({ onGenerated }: Props) {
     return { value: label, label }
   })
 
+  // Locate the block a must-visit entry currently maps to. Matching by
+  // `sourcePlaceKey` first mirrors the reconciliation logic; falling back to
+  // the block's title keeps legacy / manually-added candidates addressable.
+  const findBlockForPlace = (
+    place: string,
+  ): { containerId: string; block: Block } | undefined => {
+    if (!trip) return undefined
+    const key = normalizePlace(place)
+    const scan = (
+      containerId: string,
+      blocks: Block[],
+    ): { containerId: string; block: Block } | undefined => {
+      for (const block of blocks) {
+        const blockKey = block.sourcePlaceKey ?? normalizePlace(block.title)
+        if (blockKey === key) return { containerId, block }
+      }
+      return undefined
+    }
+    for (const day of trip.days) {
+      const found = scan(day.id, day.blocks)
+      if (found) return found
+    }
+    return scan(UNSCHEDULED_ID, trip.unscheduled)
+  }
+
+  // Explicit attach: writes lat/lng + address onto the corresponding block.
+  // The `place.name` is only filled in if the user hasn't set one yet — we
+  // never overwrite a name the user typed, since they may have translated it.
+  const applyHitToBlock = (place: string, hit: GeocodeHit) => {
+    const found = findBlockForPlace(place)
+    if (!found) return
+    const nextAddress = found.block.place?.address || geocodeLabel(hit)
+    patchBlock(found.containerId, found.block.id, {
+      place: {
+        ...found.block.place,
+        name: found.block.place?.name || hit.name || place,
+        address: nextAddress,
+        lat: hit.lat,
+        lng: hit.lng,
+      },
+    })
+  }
+
+  // Explicit detach: strips lat/lng but keeps everything else (name, notes,
+  // etc.) so the user can put the point back later without re-typing.
+  const detachHitFromBlock = (place: string) => {
+    const found = findBlockForPlace(place)
+    if (!found) return
+    patchBlock(found.containerId, found.block.id, {
+      place: {
+        ...found.block.place,
+        name: found.block.place?.name ?? place,
+        lat: undefined,
+        lng: undefined,
+      },
+    })
+  }
+
+  // Picking an alternate hit: rename the must-visit chip to the geocoder's
+  // preferred label AND attach the coords in one action. We do this so the
+  // user's mental model ("I clicked the right match") maps to one visible
+  // change per click.
   const choosePlaceOption = (place: string, hit: GeocodeHit) => {
     const nextName = hit.name || place
     const nextMustVisit = meta.mustVisit.map((p) => (p === place ? nextName : p))
@@ -644,6 +669,7 @@ export function TripSidebar({ onGenerated }: Props) {
       }
       return next
     })
+    applyHitToBlock(place, hit)
   }
 
   return (
@@ -735,23 +761,32 @@ export function TripSidebar({ onGenerated }: Props) {
             {meta.mustVisit.map((place) => {
               const resolution = placeResolutions[place]
               if (!resolution) return null
-              const statusLabel =
-                resolution.status === 'pending'
+              const linked = findBlockForPlace(place)
+              const hasCoords =
+                !!linked &&
+                typeof linked.block.place?.lat === 'number' &&
+                typeof linked.block.place?.lng === 'number'
+              const statusLabel = hasCoords
+                ? locale === 'zh'
+                  ? '已绑定地图'
+                  : 'Pinned on map'
+                : resolution.status === 'pending'
                   ? locale === 'zh'
                     ? '正在解析位置…'
                     : 'Resolving location…'
                   : resolution.status === 'resolved'
                     ? locale === 'zh'
-                      ? '已定位'
-                      : 'Located'
+                      ? '候选定位'
+                      : 'Suggested match'
                     : locale === 'zh'
                       ? '未找到精确位置'
                       : 'Exact place not found'
-              const statusClass =
-                resolution.status === 'pending'
+              const statusClass = hasCoords
+                ? 'chip-green'
+                : resolution.status === 'pending'
                   ? 'chip-blue'
                   : resolution.status === 'resolved'
-                    ? 'chip-green'
+                    ? 'chip-brand'
                     : 'chip-amber'
               const showOptions =
                 resolution.status === 'missing' ||
@@ -761,12 +796,46 @@ export function TripSidebar({ onGenerated }: Props) {
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-semibold text-ink-800">{place}</span>
                     <span className={statusClass}>{statusLabel}</span>
-                    {resolution.hit && (
+                    {resolution.hit && !hasCoords && (
                       <span className="text-caption text-ink-500">
-                        {geocodeLabel(resolution.hit)}
+                        {resolution.hit.name}
+                        {geocodeLabel(resolution.hit)
+                          ? ` · ${geocodeLabel(resolution.hit)}`
+                          : ''}
+                      </span>
+                    )}
+                    {hasCoords && linked?.block.place && (
+                      <span className="text-caption text-ink-500">
+                        {linked.block.place.address
+                          ? linked.block.place.address
+                          : `${linked.block.place.lat!.toFixed(3)}, ${linked.block.place.lng!.toFixed(3)}`}
                       </span>
                     )}
                   </div>
+
+                  {(resolution.hit || hasCoords) && (
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {!hasCoords && resolution.hit && (
+                        <button
+                          type="button"
+                          className="rounded-full border border-brand-300 bg-brand-50 px-3 py-1 text-caption font-semibold text-brand-700 transition hover:border-brand-400 hover:bg-white"
+                          onClick={() => applyHitToBlock(place, resolution.hit!)}
+                        >
+                          {t(locale, 'mapLookupUse')}
+                        </button>
+                      )}
+                      {hasCoords && (
+                        <button
+                          type="button"
+                          className="rounded-full border border-emerald-200 bg-white px-3 py-1 text-caption font-semibold text-emerald-700 transition hover:border-emerald-300 hover:bg-emerald-50"
+                          onClick={() => detachHitFromBlock(place)}
+                        >
+                          {t(locale, 'mapLookupDetach')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+
                   {showOptions && resolution.options.length > 0 && (
                     <div className="mt-2">
                       <div className="mb-1 text-caption text-ink-400">
@@ -775,15 +844,15 @@ export function TripSidebar({ onGenerated }: Props) {
                             ? '可尝试选择这些城市内匹配项：'
                             : 'Try one of these city matches:'
                           : locale === 'zh'
-                            ? '其它可能匹配：'
-                            : 'Other possible matches:'}
+                            ? '换一个匹配（会同时替换名称并落点）：'
+                            : 'Swap to another match (renames + pins in one click):'}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {resolution.options.slice(0, 4).map((hit) => (
                           <button
                             key={`${hit.name}-${hit.lat}-${hit.lng}`}
                             type="button"
-                            className="rounded-full border border-brand-200 bg-brand-50 px-2.5 py-1 text-caption font-semibold text-brand-700 transition hover:border-brand-300 hover:bg-white"
+                            className="rounded-full border border-ink-100 bg-white/85 px-2.5 py-1 text-caption text-ink-700 transition hover:border-brand-300 hover:bg-brand-50"
                             onClick={() => choosePlaceOption(place, hit)}
                           >
                             {hit.name}

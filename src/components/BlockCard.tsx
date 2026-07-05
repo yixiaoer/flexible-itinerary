@@ -172,6 +172,19 @@ export function BlockCard({ dayId, block, selected, onSelect, onEdit, dragging =
       {/* Chip row: keep only decision-critical metadata on the card. */}
       <div className="mt-2.5 flex flex-wrap items-center gap-1">
         <span className={granChip}>{granLabel}</span>
+        {typeof block.place?.lat === 'number' && typeof block.place?.lng === 'number' && (
+          <span
+            className="inline-flex items-center gap-0.5 rounded-full bg-brand-50 px-1.5 py-0.5 text-caption text-brand-700"
+            title={
+              block.place.address
+                ? `${t(locale, 'mapLookupResolved')} · ${block.place.address}`
+                : `${t(locale, 'mapLookupCoords')}: ${block.place.lat.toFixed(3)}, ${block.place.lng.toFixed(3)}`
+            }
+          >
+            <PinGlyph />
+            <span className="ml-0.5">{t(locale, 'blockCardPinned')}</span>
+          </span>
+        )}
         {weatherRisk && <span className="chip-amber">{t(locale, 'riskWeather')}</span>}
         {ev?.closedOnDate && <span className="chip-red">{t(locale, 'closed')}</span>}
       </div>
@@ -293,6 +306,14 @@ function WarnGlyph() {
     <svg className="h-3.5 w-3.5" {...svgProps()}>
       <path d="M12 2 1 21h22L12 2z" />
       <path d="M12 9v5M12 17h.01" />
+    </svg>
+  )
+}
+function PinGlyph() {
+  return (
+    <svg className="h-3 w-3" {...svgProps()}>
+      <path d="M12 21s-6-5.5-6-11a6 6 0 1 1 12 0c0 5.5-6 11-6 11z" />
+      <circle cx="12" cy="10" r="2.2" />
     </svg>
   )
 }

@@ -11,19 +11,25 @@ import {
   suggestCandidatesPrompt,
   systemPrompt,
   validatePrompt,
-  type RawBlock,
   type RawDay,
   type RawTripPayload,
   type ValidateInputBlock,
 } from './prompts'
 import { fetchDailyForecast, geocode } from './weather'
 import { uid } from './id'
+import {
+  CandidateValidationError,
+  dedupeCandidateBlocks,
+  validateCandidatePayload,
+} from './candidateValidation'
 
 export interface GenerateOutcome {
   days: Day[]
   /** "Nice-to-have" suggestions to seed the candidates pool. */
   candidates: Block[]
 }
+
+export const CANDIDATE_SUGGESTION_TIMEOUT_MS = 25_000
 
 export async function generateItinerary(
   meta: TripMeta,
@@ -38,11 +44,16 @@ export async function generateItinerary(
       { role: 'system', content: sys },
       { role: 'user', content: usr },
     ],
-    { jsonMode: true },
+    { jsonMode: true, fastMode: true, timeoutMs: 45_000 },
   )
   const raw = extractJSON<RawTripPayload>(text)
   if (!raw) {
-    throw new LLMError(`Could not parse JSON from LLM. Raw:\n${text.slice(0, 800)}`)
+    throw new LLMError(
+      `Could not parse itinerary JSON. Raw:\n${text.slice(0, 800)}`,
+      undefined,
+      undefined,
+      'invalid-response',
+    )
   }
   const days = coerceDays(raw, meta.numDays, meta.startDate)
   const candidates = (raw.candidates ?? []).map(coerceBlock)
@@ -100,6 +111,7 @@ export async function suggestCandidates(
   trip: Trip,
   llm: LLMSettings,
   locale: Locale,
+  signal?: AbortSignal,
 ): Promise<Block[]> {
   const sys = systemPrompt(locale, llm.extraSystem)
   const usr = suggestCandidatesPrompt(trip, locale)
@@ -109,10 +121,30 @@ export async function suggestCandidates(
       { role: 'system', content: sys },
       { role: 'user', content: usr },
     ],
-    { jsonMode: true },
+    {
+      jsonMode: true,
+      fastMode: true,
+      signal,
+      timeoutMs: CANDIDATE_SUGGESTION_TIMEOUT_MS,
+    },
   )
-  const json = extractJSON<{ candidates?: RawBlock[] }>(text)
-  return (json?.candidates ?? []).map(coerceBlock)
+  const json = extractJSON<unknown>(text)
+  if (!json) {
+    throw new LLMError('Could not parse candidate JSON', undefined, undefined, 'invalid-response')
+  }
+  try {
+    const candidates = validateCandidatePayload(json)
+    const fresh = dedupeCandidateBlocks(trip, candidates)
+    if (fresh.length === 0) {
+      throw new CandidateValidationError('no new candidates remained after duplicate checks')
+    }
+    return fresh
+  } catch (error) {
+    if (error instanceof CandidateValidationError) {
+      throw new LLMError(error.message, undefined, undefined, 'invalid-response')
+    }
+    throw error
+  }
 }
 
 export interface ReplanArgs {
@@ -140,11 +172,16 @@ export async function replanTrip(
       { role: 'system', content: sys },
       { role: 'user', content: usr },
     ],
-    { jsonMode: true },
+    { jsonMode: true, fastMode: true, timeoutMs: 45_000 },
   )
   const raw = extractJSON<RawTripPayload>(text)
   if (!raw) {
-    throw new LLMError(`Could not parse JSON from LLM. Raw:\n${text.slice(0, 800)}`)
+    throw new LLMError(
+      `Could not parse replan JSON. Raw:\n${text.slice(0, 800)}`,
+      undefined,
+      undefined,
+      'invalid-response',
+    )
   }
   const newDaysList = Array.isArray(raw.days) ? raw.days : []
 
@@ -288,7 +325,7 @@ export async function validateTrip(
         { role: 'system', content: systemPrompt(locale, llm.extraSystem) },
         { role: 'user', content: validatePrompt(items, locale) },
       ],
-      { jsonMode: true, signal },
+      { jsonMode: true, fastMode: true, signal, timeoutMs: 45_000 },
     )
     const json = extractJSON<{ items?: Array<{ blockId: string; weatherFit?: number; closedOnDate?: boolean; notes?: string[] }> }>(
       text,

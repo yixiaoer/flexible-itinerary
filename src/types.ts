@@ -162,14 +162,18 @@ export const UNSCHEDULED_ID = '__unscheduled__'
 
 export type Locale = 'zh' | 'en'
 
+export type LLMProvider = 'openai' | 'deepseek' | 'openrouter' | 'custom'
+
 export interface LLMSettings {
-  /** OpenAI-compatible base URL, e.g. https://api.openai.com/v1
-   *  Works with DeepSeek / Moonshot / Qwen / OpenRouter / 本地 vLLM 等. */
+  /** Selected request adapter. Custom assumes an OpenAI-compatible API. */
+  provider: LLMProvider
+  /** OpenAI-compatible base URL, e.g. https://api.openai.com/v1. */
   baseUrl: string
   apiKey: string
   model: string
   /** Optional system prompt suffix to bias style. */
   extraSystem?: string
+  /** Omitted by default. Only sent when the user explicitly enables an override. */
   temperature?: number
 }
 

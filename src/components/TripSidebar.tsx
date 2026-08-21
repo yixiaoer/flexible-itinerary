@@ -4,6 +4,7 @@ import { useTripStore, newTrip, buildBlankDays } from '../store/trip'
 import { generateItinerary, makeEmptyBlock } from '../lib/planner'
 import { t, VIBE_PRESET_KEYS } from '../i18n/messages'
 import { addDaysISO } from '../lib/time'
+import { getLLMErrorMessage } from '../lib/llm'
 import { geocodeOptions, type GeocodeHit } from '../lib/weather'
 import type { Block, Trip, TripMeta } from '../types'
 import { UNSCHEDULED_ID } from '../types'
@@ -579,7 +580,7 @@ export function TripSidebar({ onGenerated }: Props) {
         setTrip(t0)
         onGenerated()
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
+        setError(getLLMErrorMessage(e, locale))
       } finally {
         setBusy(false)
       }

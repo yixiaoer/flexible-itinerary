@@ -16,7 +16,7 @@ A flexible itinerary planner for independent travel. Start with a rough day-by-d
 - **Local trip library**: Manage multiple trip files locally. New trips are saved immediately; click a trip card to switch to it, or drag to reorder trips.
 - **Versions and backups**: The current trip auto-saves. You can also save a version snapshot, export a trip as JSON, or import JSON to restore a trip.
 - **Trip overview and status tags**: Trips can be marked as past, upcoming, ongoing, or long-term. Review / trip intelligence (planned) can summarize days, activities, candidates, total duration, and risk hints.
-- **AI-assisted planning (planned)**: Future work may include AI-generated drafts, more candidate suggestions, replanning around weather or disruptions, and checks for opening hours or route conflicts.
+- **AI-assisted planning (experimental)**: `AI suggest more` can propose additional candidate activities for you to preview and add. Basic full-itinerary generation is available for smoke testing, while complex-trip planning and provider compatibility are still under development.
 
 ## How to Use
 
@@ -31,6 +31,16 @@ Users do not need to install or configure a local environment. Open the deployed
 7. **Check map and review**: Switch to Map to view place distribution. Switch to Review / trip intelligence for overview and risk hints. Fuller AI-based review is planned.
 8. **Save versions or backups**: The current trip auto-saves. Click Save version when you want a snapshot. Individual trips can also be exported to JSON or restored from JSON.
 9. **Clear or restart**: Clear plan keeps the destination but clears other planning details. New trip creates a new blank trip file.
+
+## AI Status and Testing
+
+AI features are still being developed. The current manual smoke tests use a **DeepSeek API key**, so DeepSeek is the reference path for the behavior described here. OpenAI and other OpenAI-compatible providers may still have model, JSON-format, reasoning-mode, CORS, or endpoint differences that have not been fully verified.
+
+- **AI suggest more — usable**: Open Settings, choose a provider, enter its API key, choose a model, then click `AI suggest more` in the candidates area. Review the returned cards, select the ones you want, add them to candidates, and drag them onto a day. Suggestions are not written into the itinerary until you confirm them.
+- **AI generate full itinerary — test only**: The `AI generate full itinerary` button can be used for a simple test, preferably with one destination and straightforward must-visit items or preferences. It is not yet reliable for complex cases such as deciding which days belong to multiple destinations, deeply applying many preferences, or jointly optimizing weather, distance, and travel time.
+- **Validation and replan flows — experimental**: Weather checks, AI explanations, and disruption replanning are still under development and should not be treated as production-quality results.
+
+For every AI test, keep the original trip export or version snapshot. A successful API connection only proves that the selected endpoint, key, and model can complete a basic chat request; it does not prove that a full itinerary response will satisfy every planning constraint.
 
 ## Feature Status and Roadmap
 
@@ -81,8 +91,8 @@ Users do not need to install or configure a local environment. Open the deployed
 - [x] The current plan can be cleared while keeping the destination and removing dates, must-visit places, preferences, candidates, and daily arrangements.
 - [x] `Save version` creates an extra standalone snapshot without overwriting the trip being edited.
 - [ ] Custom version history, version comparison, rollback, and named versions; currently only Save version snapshots are supported.
-- [ ] Account login, passwords, Apple ID, iCloud, or cross-device sync.
-- [ ] Multi-user collaboration.
+- [ ] ~~Account login, passwords, Apple ID, iCloud, or cross-device sync.~~
+- [ ] ~~Multi-user collaboration.~~
 - [x] Mobile web layout: the trip input collapses into a drawer; the board, candidates strip, and editor dialogs are usable on phones.
 
 ### Trip Overview and Status Tags
@@ -93,16 +103,19 @@ Users do not need to install or configure a local environment. Open the deployed
 
 ### AI-Related
 
-- [ ] AI configuration is not enabled yet; base URL, API key, model, temperature, and extra system prompt fields are disabled placeholders.
-- [ ] AI full-trip generation is not officially enabled yet.
-- [ ] AI single-day and full-trip replanning are not officially enabled yet.
-- [ ] AI suggestions for more candidate activities are not officially enabled yet.
-- [ ] LLM opening-hours checks and the full evidence layer are not officially enabled yet.
+- [x] AI configuration supports OpenAI, DeepSeek, OpenRouter, and other OpenAI-compatible endpoints. API keys stay in the current tab session; advanced model and temperature controls are optional.
+- [x] AI suggestions for more candidate activities are available with a preview-and-confirm flow.
+- [x] Basic full-trip generation is available for manual smoke tests.
+- [ ] Reliable multi-destination generation, including assigning days to each destination.
+- [ ] Stronger handling of complex preferences and joint weather, distance, route, and travel-time constraints.
+- [ ] AI single-day and full-trip replanning are stable enough for general use.
+- [ ] LLM opening-hours checks and the full evidence layer are stable enough for general use.
+- [ ] Compatibility testing across OpenAI and other providers; the current reference tests use DeepSeek.
 - [ ] Streaming AI output is not implemented yet.
 
 ## Privacy
 
-The current trip, trip library, notes, and settings are stored in your browser `localStorage`. You can inspect or clear them through DevTools -> Application -> Local Storage.
+The current trip, trip library, notes, and non-secret settings are stored in your browser `localStorage`. The API key is kept only in the current tab's `sessionStorage` and is not written to long-term local storage. AI requests are sent directly from the browser to the selected provider, so the provider must allow browser CORS. You can inspect or clear the stored data through DevTools -> Application -> Storage.
 
 ## License
 

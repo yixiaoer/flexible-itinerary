@@ -366,7 +366,8 @@ export function suggestCandidatesPrompt(trip: Trip, locale: 'zh' | 'en'): string
   ]
   return [
     langLine,
-    `Suggest 4–8 additional worth-considering places for this trip. They are CANDIDATES only — DO NOT assign them to any day.`,
+    `Suggest 4–6 additional worth-considering places for this trip. They are CANDIDATES only — DO NOT assign them to any day.`,
+    `Answer directly without extended reasoning; this is a small, latency-sensitive recommendation task.`,
     `They should fit the user's destinations and vibes; skip anything geographically far from current itinerary.`,
     `Avoid duplicating these existing items: ${haveTitles.join('; ') || '(none)'}.`,
     ``,
@@ -385,8 +386,28 @@ export function suggestCandidatesPrompt(trip: Trip, locale: 'zh' | 'en'): string
     ),
     ``,
     `Output JSON only:`,
-    `{ "candidates": Block[] }`,
-    `Each Block uses granularity "flexible" with a daypart hint, no startTime / endTime.`,
-    BLOCK_SHAPE_DOC,
+    `{
+  "candidates": [
+    {
+      "kind": "sightseeing" | "food" | "transport" | "flight" | "train" | "hotel" | "show" | "outdoor" | "indoor" | "rest" | "other",
+      "title": string,
+      "place": {
+        "name": string,
+        "intro": string,
+        "address": string,
+        "indoor": boolean,
+        "openHoursHint": string
+      },
+      "granularity": "flexible",
+      "daypart": "AM" | "PM" | "EVE" | "ANY",
+      "durationMin": integer,
+      "notes": string,
+      "locked": false,
+      "optional": true
+    }
+  ]
+}`,
+    `Do not add id, startTime, endTime, coordinates, or any fields outside this schema.`,
+    `durationMin must be from 15 to 720. Use empty strings for unknown optional text fields.`,
   ].join('\n')
 }

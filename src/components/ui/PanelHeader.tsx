@@ -18,7 +18,11 @@ export function PanelHeader({ icon, title, meta, actions, className = '' }: Pane
           {meta}
         </div>
       )}
-      {actions && <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && (
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+          {actions}
+        </div>
+      )}
     </div>
   )
 }

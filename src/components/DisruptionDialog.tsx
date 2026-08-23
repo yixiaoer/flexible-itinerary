@@ -4,6 +4,7 @@ import { useSettings } from '../store/settings'
 import { t } from '../i18n/messages'
 import { replanTrip } from '../lib/planner'
 import { shortDateLabel } from '../lib/time'
+import { getLLMErrorMessage } from '../lib/llm'
 import { Alert, Button, ErrorState, Modal } from './ui'
 
 interface Props {
@@ -55,7 +56,7 @@ export function DisruptionDialog({ open, dayId, onClose }: Props) {
       replaceDays(r.days)
       onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      setError(getLLMErrorMessage(e, locale))
     } finally {
       setBusy(false)
     }

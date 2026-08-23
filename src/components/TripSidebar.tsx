@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSettings } from '../store/settings'
 import { useTripStore, newTrip, buildBlankDays } from '../store/trip'
-import { generateItinerary, makeEmptyBlock } from '../lib/planner'
+import {
+  generateItinerary,
+  ITINERARY_GENERATION_TIMEOUT_MS,
+  makeEmptyBlock,
+} from '../lib/planner'
 import { t, VIBE_PRESET_KEYS } from '../i18n/messages'
 import { addDaysISO } from '../lib/time'
+import { getLLMErrorMessage } from '../lib/llm'
 import { geocodeOptions, type GeocodeHit } from '../lib/weather'
 import type { Block, Trip, TripMeta } from '../types'
 import { UNSCHEDULED_ID } from '../types'
@@ -213,7 +218,20 @@ export function TripSidebar({ onGenerated }: Props) {
   }, [trip?.id, trip?.updatedAt])
 
   const [busy, setBusy] = useState(false)
+  const [generationElapsedSeconds, setGenerationElapsedSeconds] = useState(0)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!busy) {
+      setGenerationElapsedSeconds(0)
+      return
+    }
+    const startedAt = Date.now()
+    const timer = window.setInterval(() => {
+      setGenerationElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [busy])
 
   // Days input is text-driven so the user can clear it mid-edit (e.g. delete
   // "12" → "" → type "5"). We only commit a numeric value when the buffer
@@ -579,7 +597,7 @@ export function TripSidebar({ onGenerated }: Props) {
         setTrip(t0)
         onGenerated()
       } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
+        setError(getLLMErrorMessage(e, locale))
       } finally {
         setBusy(false)
       }
@@ -896,7 +914,10 @@ export function TripSidebar({ onGenerated }: Props) {
       {busy && (
         <LoadingState
           title={t(locale, 'generating')}
-          description={t(locale, 'sidebarHint')}
+          description={t(locale, 'aiGenerateProgress')(
+            generationElapsedSeconds,
+            ITINERARY_GENERATION_TIMEOUT_MS / 1000,
+          )}
           className="bg-white/70"
         />
       )}
@@ -905,6 +926,11 @@ export function TripSidebar({ onGenerated }: Props) {
         <Button variant="gradient" className="w-full" onClick={submitAI} disabled={busy}>
           {busy ? t(locale, 'generating') : t(locale, 'generate')}
         </Button>
+        {!busy && (
+          <div className="label-hint text-center">
+            {t(locale, 'aiGenerateHint')}
+          </div>
+        )}
       </div>
     </aside>
   )

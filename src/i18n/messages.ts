@@ -70,6 +70,9 @@ export const MESSAGES = {
     addPreference: '+ 添加偏好',
     generate: 'AI 生成完整行程',
     generating: '正在生成…',
+    aiGenerateHint: '完整行程会一次性生成，通常需要几十秒；请保持页面打开，最长等待 2 分钟。',
+    aiGenerateProgress: (elapsed: number, limit: number) =>
+      `正在生成完整行程，已等待 ${elapsed} 秒 / 最长 ${limit} 秒，请保持页面打开。`,
     seedManual: '手动开始 / 仅放入候选',
     seedManualHint: '不调用 AI，直接把必去清单放入候选池，由你来排',
     sidebarHint: 'AI 候选推荐已开放；完整生成、校验和重排仍为实验功能。',
@@ -313,6 +316,9 @@ export const MESSAGES = {
     addPreference: '+ Add preference',
     generate: 'Generate with AI',
     generating: 'Generating…',
+    aiGenerateHint: 'The full itinerary is generated in one request and may take up to two minutes. Keep this page open.',
+    aiGenerateProgress: (elapsed: number, limit: number) =>
+      `Generating the full itinerary: ${elapsed}s elapsed / ${limit}s limit. Keep this page open.`,
     seedManual: 'Start manually / candidates only',
     seedManualHint:
       'Skip the AI: drop your must-visit list into a candidates pool and arrange it yourself.',

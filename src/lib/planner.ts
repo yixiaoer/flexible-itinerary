@@ -30,6 +30,7 @@ export interface GenerateOutcome {
 }
 
 export const CANDIDATE_SUGGESTION_TIMEOUT_MS = 25_000
+export const ITINERARY_GENERATION_TIMEOUT_MS = 120_000
 
 export async function generateItinerary(
   meta: TripMeta,
@@ -44,7 +45,7 @@ export async function generateItinerary(
       { role: 'system', content: sys },
       { role: 'user', content: usr },
     ],
-    { jsonMode: true, fastMode: true, timeoutMs: 45_000 },
+    { jsonMode: true, fastMode: true, timeoutMs: ITINERARY_GENERATION_TIMEOUT_MS },
   )
   const raw = extractJSON<RawTripPayload>(text)
   if (!raw) {
